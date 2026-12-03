@@ -2108,6 +2108,7 @@ class _ListeningPageState extends State<ListeningPage>
                   ? _runtime.player.playTrack(
                       row.track,
                       historyProgress: historyProgress,
+                      fromHistory: true,
                       accountIdentity: row.identity,
                     )
                   : _runtime.player.playAlbum(
@@ -2115,6 +2116,7 @@ class _ListeningPageState extends State<ListeningPage>
                       row.track.id,
                       track: row.track,
                       historyProgress: historyProgress,
+                      fromHistory: true,
                       accountIdentity: row.identity,
                     );
             });

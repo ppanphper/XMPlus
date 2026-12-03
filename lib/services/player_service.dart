@@ -264,7 +264,7 @@ class PlayerService {
   String? _completedTrackId;
   CloseSequence? _closeSteps;
   double? _pendingDurationPosition;
-  bool _pendingCloudResume = false;
+  PlaybackResumeMode _pendingResumeMode = PlaybackResumeMode.saved;
   bool _manualChapterPosition = false;
   bool _sleepStopped = false, _manualPaused = false;
   int _savedAt = 0;
@@ -922,6 +922,7 @@ class PlayerService {
     Track? track,
     double? resumePosition,
     ({double position, int updatedAt, bool fromCloud})? historyProgress,
+    bool fromHistory = false,
   }) {
     AppLog.instance.trace(
       "lib/services/player_service.dart::PlayerService.playAlbum",
@@ -1018,6 +1019,7 @@ class PlayerService {
           request,
           resumePosition: resumePosition,
           historyProgress: historyProgress,
+          fromHistory: fromHistory,
         );
       });
     });
@@ -1097,6 +1099,7 @@ class PlayerService {
     String? accountIdentity,
     double? resumePosition,
     ({double position, int updatedAt, bool fromCloud})? historyProgress,
+    bool fromHistory = false,
     bool manualPosition = false,
   }) {
     AppLog.instance.trace(
@@ -1141,6 +1144,7 @@ class PlayerService {
           request,
           resumePosition: resumePosition,
           historyProgress: historyProgress,
+          fromHistory: fromHistory,
           // Bookmarks bypass chapter skipping just like a manual seek.
           manualReplay: manualPosition,
         );
@@ -1864,6 +1868,7 @@ class PlayerService {
     int epoch,
     ({double position, int updatedAt})? knownProgress, {
     required bool preservePosition,
+    required PlaybackResumeMode resumeMode,
   }) async {
     AppLog.instance.trace(
       "lib/services/player_service.dart::PlayerService._restoreCloudProgress",
@@ -1924,19 +1929,22 @@ class PlayerService {
               (knownProgress == null ||
                   (remote['updated_at'] as num) * 1000 >
                       knownProgress.updatedAt)) {
-            final restored = policy.start(
-              duration: duration,
-              resumePosition: (remote['position'] as num).toDouble(),
-              settings: effectiveSettings,
-              cloudResume: true,
-            );
-            await _driver.seek(restored);
-            if (!active()) return;
-            ++_seekRevision;
-            position = restored;
+            final remotePosition = (remote['position'] as num).toDouble();
             if (_pendingDurationPosition != null) {
-              _pendingDurationPosition = restored;
-              _pendingCloudResume = true;
+              _pendingDurationPosition = remotePosition;
+              _pendingResumeMode = resumeMode;
+            }
+            if (resumeMode != PlaybackResumeMode.history || duration > 0) {
+              final restored = policy.start(
+                duration: duration,
+                resumePosition: remotePosition,
+                settings: effectiveSettings,
+                resumeMode: resumeMode,
+              );
+              await _driver.seek(restored);
+              if (!active()) return;
+              ++_seekRevision;
+              position = restored;
             }
             // Only a subsequent device observation may persist the restored
             // position; the pre-seek fallback is not an official observation.
@@ -1967,6 +1975,7 @@ class PlayerService {
     int request, {
     double? resumePosition,
     ({double position, int updatedAt, bool fromCloud})? historyProgress,
+    bool fromHistory = false,
     bool manualReplay = false,
     bool forceOfficial = false,
     bool startPlaying = true,
@@ -1988,6 +1997,7 @@ class PlayerService {
         request,
         resumePosition: resumePosition ?? selectedStart,
         historyProgress: historyProgress,
+        fromHistory: fromHistory,
         manualReplay: manualReplay || selectedStart != null,
         forceOfficial: forceOfficial,
         startPlaying: startPlaying,
@@ -2010,6 +2020,7 @@ class PlayerService {
     int request, {
     double? resumePosition,
     ({double position, int updatedAt, bool fromCloud})? historyProgress,
+    bool fromHistory = false,
     bool manualReplay = false,
     bool forceOfficial = false,
     bool startPlaying = true,
@@ -2078,7 +2089,10 @@ class PlayerService {
     }
     _source = source;
     var knownProgress = _localProgress(track);
-    var cloudResume = false;
+    final cloudMode = fromHistory
+        ? PlaybackResumeMode.history
+        : PlaybackResumeMode.cloud;
+    var resumeMode = fromHistory ? cloudMode : PlaybackResumeMode.saved;
     // Keep the album/history page's dated observation when a fresh cloud query
     // fails, without replacing newer local or remote progress.
     if (historyProgress != null &&
@@ -2092,7 +2106,7 @@ class PlayerService {
         position: historyProgress.position,
         updatedAt: historyProgress.updatedAt,
       );
-      cloudResume = saved == null && historyProgress.fromCloud;
+      if (saved == null && historyProgress.fromCloud) resumeMode = cloudMode;
     }
     try {
       final resume = saved ?? knownProgress?.position ?? 0.0;
@@ -2115,6 +2129,7 @@ class PlayerService {
           request,
           resumePosition: saved,
           historyProgress: historyProgress,
+          fromHistory: fromHistory,
           manualReplay: manualReplay,
           startPlaying: startPlaying,
           forceOfficial: true,
@@ -2136,10 +2151,10 @@ class PlayerService {
         resumePosition: resume,
         settings: settings,
         manualReplay: manualReplay,
-        cloudResume: cloudResume,
+        resumeMode: resumeMode,
       );
-      _pendingDurationPosition = duration <= 0 ? position : null;
-      _pendingCloudResume = cloudResume;
+      _pendingDurationPosition = duration <= 0 ? resume : null;
+      _pendingResumeMode = resumeMode;
       rate = settings.speed;
       volume = settings.outputVolume;
       await _driver.open(source.uri, epoch: epoch, startPosition: position);
@@ -2162,6 +2177,7 @@ class PlayerService {
           epoch,
           knownProgress,
           preservePosition: saved != null || manualReplay,
+          resumeMode: cloudMode,
         ),
       );
       final sleep = policy.pollSleep();
@@ -2859,7 +2875,7 @@ class PlayerService {
         position = policy.manualSeek(seconds);
         if (_pendingDurationPosition != null) {
           _pendingDurationPosition = position;
-          _pendingCloudResume = false;
+          _pendingResumeMode = PlaybackResumeMode.saved;
         }
         await _driver.seek(position);
         if (_atEnd) {
@@ -3146,19 +3162,24 @@ class PlayerService {
     final pendingPosition = _pendingDurationPosition;
     if (pendingPosition != null && duration > 0) {
       _pendingDurationPosition = null;
-      final cloudResume = _pendingCloudResume;
-      _pendingCloudResume = false;
-      // Opening may report zero after the requested resume seek was issued.
-      // Keep that target, or newer playback progress, when applying chapter skips.
-      final resume = position < pendingPosition ? pendingPosition : position;
+      final mode = _pendingResumeMode;
+      // A history selection opens at zero until the duration can distinguish
+      // a completed episode from a partial listen. Keep elapsed playback.
+      final openedAt =
+          mode == PlaybackResumeMode.history ? 0.0 : pendingPosition;
+      final resume = position < openedAt ? openedAt : position;
       final initial = policy.start(
         duration: duration,
-        resumePosition: cloudResume ? pendingPosition : resume,
+        resumePosition:
+            mode == PlaybackResumeMode.saved ? resume : pendingPosition,
         settings: effectiveSettings,
         manualReplay: _manualChapterPosition,
-        cloudResume: cloudResume,
+        resumeMode: mode,
       );
-      position = cloudResume && initial >= pendingPosition && initial < resume
+      position =
+          mode != PlaybackResumeMode.saved &&
+              initial >= openedAt &&
+              initial < resume
           ? resume
           : initial;
       if (position != resume) {
@@ -4490,7 +4511,7 @@ class PlayerService {
     buffering = false;
     _actual = false;
     _pendingDurationPosition = null;
-    _pendingCloudResume = false;
+    _pendingResumeMode = PlaybackResumeMode.saved;
   }
 
   Future<void> stopTaskReference(String taskId) async {
