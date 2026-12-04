@@ -263,8 +263,7 @@ class PlayerService {
   bool _closed = false, _loaded = false, _actual = false;
   String? _completedTrackId;
   CloseSequence? _closeSteps;
-  double? _pendingDurationPosition;
-  PlaybackResumeMode _pendingResumeMode = PlaybackResumeMode.saved;
+  ({double openedAt, double? savedProgress})? _pendingStart;
   bool _manualChapterPosition = false;
   bool _sleepStopped = false, _manualPaused = false;
   int _savedAt = 0;
@@ -939,6 +938,7 @@ class PlayerService {
           'page': page,
           'hintTrackId': track?.id,
           'resumePosition': resumePosition,
+          if (fromHistory) 'fromHistory': true,
           'historyPosition': historyProgress?.position,
           'historyUpdatedAt': historyProgress?.updatedAt,
         });
@@ -1019,7 +1019,6 @@ class PlayerService {
           request,
           resumePosition: resumePosition,
           historyProgress: historyProgress,
-          fromHistory: fromHistory,
         );
       });
     });
@@ -1115,6 +1114,7 @@ class PlayerService {
           'trackId': track.id,
           'albumId': track.albumId,
           'resumePosition': resumePosition,
+          if (fromHistory) 'fromHistory': true,
           'historyPosition': historyProgress?.position,
           'historyUpdatedAt': historyProgress?.updatedAt,
           'manualPosition': manualPosition,
@@ -1144,7 +1144,6 @@ class PlayerService {
           request,
           resumePosition: resumePosition,
           historyProgress: historyProgress,
-          fromHistory: fromHistory,
           // Bookmarks bypass chapter skipping just like a manual seek.
           manualReplay: manualPosition,
         );
@@ -1701,7 +1700,10 @@ class PlayerService {
         _queue = tracks;
         cursor = index;
         ++generation;
-        await _openCurrent(request, resumePosition: 0);
+        await _openCurrent(
+          request,
+          resumePosition: target == currentTrack.id ? 0 : null,
+        );
       });
     });
   }
@@ -1868,7 +1870,6 @@ class PlayerService {
     int epoch,
     ({double position, int updatedAt})? knownProgress, {
     required bool preservePosition,
-    required PlaybackResumeMode resumeMode,
   }) async {
     AppLog.instance.trace(
       "lib/services/player_service.dart::PlayerService._restoreCloudProgress",
@@ -1878,7 +1879,6 @@ class PlayerService {
     if (client == null || !client.accountAvailable) return;
     final identity = client.cacheIdentity;
     final listener = currentClient;
-    final revision = _seekRevision;
     bool sameSource() {
       AppLog.instance.trace(
         "lib/services/player_service.dart::PlayerService._restoreCloudProgress.sameSource",
@@ -1886,7 +1886,7 @@ class PlayerService {
       return !_closed && epoch == _epoch && identical(source, _source);
     }
 
-    // Editing other queue entries does not replace this source or its progress.
+    // Correcting an opening seek keeps this read active; a listener seek clears it.
     bool active() {
       AppLog.instance.trace(
         "lib/services/player_service.dart::PlayerService._restoreCloudProgress.active",
@@ -1894,7 +1894,7 @@ class PlayerService {
       return sameSource() &&
           request == _request &&
           current?.id == track.id &&
-          revision == _seekRevision &&
+          _cloudResumeEpoch == epoch &&
           !accounts.admissionPaused &&
           identical(listener, currentClient) &&
           identical(client, _historyClient) &&
@@ -1930,16 +1930,17 @@ class PlayerService {
                   (remote['updated_at'] as num) * 1000 >
                       knownProgress.updatedAt)) {
             final remotePosition = (remote['position'] as num).toDouble();
-            if (_pendingDurationPosition != null) {
-              _pendingDurationPosition = remotePosition;
-              _pendingResumeMode = resumeMode;
-            }
-            if (resumeMode != PlaybackResumeMode.history || duration > 0) {
+            final pending = _pendingStart;
+            if (pending != null) {
+              _pendingStart = (
+                openedAt: pending.openedAt,
+                savedProgress: remotePosition,
+              );
+            } else {
               final restored = policy.start(
                 duration: duration,
-                resumePosition: remotePosition,
+                savedProgress: remotePosition,
                 settings: effectiveSettings,
-                resumeMode: resumeMode,
               );
               await _driver.seek(restored);
               if (!active()) return;
@@ -1975,7 +1976,6 @@ class PlayerService {
     int request, {
     double? resumePosition,
     ({double position, int updatedAt, bool fromCloud})? historyProgress,
-    bool fromHistory = false,
     bool manualReplay = false,
     bool forceOfficial = false,
     bool startPlaying = true,
@@ -1997,7 +1997,6 @@ class PlayerService {
         request,
         resumePosition: resumePosition ?? selectedStart,
         historyProgress: historyProgress,
-        fromHistory: fromHistory,
         manualReplay: manualReplay || selectedStart != null,
         forceOfficial: forceOfficial,
         startPlaying: startPlaying,
@@ -2020,7 +2019,6 @@ class PlayerService {
     int request, {
     double? resumePosition,
     ({double position, int updatedAt, bool fromCloud})? historyProgress,
-    bool fromHistory = false,
     bool manualReplay = false,
     bool forceOfficial = false,
     bool startPlaying = true,
@@ -2034,9 +2032,9 @@ class PlayerService {
 
     final track = current;
     if (track == null || request != _request) return;
-    final saved =
-        resumePosition ??
-        (track.id == _restoredTrackId ? _restoredPosition : null);
+    final restoredProgress = track.id == _restoredTrackId
+        ? _restoredPosition
+        : null;
     final previousTaskId = _source?.taskId;
     final preferredPrepaid =
         previousTaskId != null &&
@@ -2089,10 +2087,6 @@ class PlayerService {
     }
     _source = source;
     var knownProgress = _localProgress(track);
-    final cloudMode = fromHistory
-        ? PlaybackResumeMode.history
-        : PlaybackResumeMode.cloud;
-    var resumeMode = fromHistory ? cloudMode : PlaybackResumeMode.saved;
     // Keep the album/history page's dated observation when a fresh cloud query
     // fails, without replacing newer local or remote progress.
     if (historyProgress != null &&
@@ -2106,10 +2100,11 @@ class PlayerService {
         position: historyProgress.position,
         updatedAt: historyProgress.updatedAt,
       );
-      if (saved == null && historyProgress.fromCloud) resumeMode = cloudMode;
     }
     try {
-      final resume = saved ?? knownProgress?.position ?? 0.0;
+      final savedProgress = resumePosition == null
+          ? restoredProgress ?? knownProgress?.position
+          : null;
       try {
         await _playbackLedger.startWatch(
           identity: source.identity,
@@ -2127,9 +2122,8 @@ class PlayerService {
         await _release();
         await _openCurrentSource(
           request,
-          resumePosition: saved,
+          resumePosition: resumePosition,
           historyProgress: historyProgress,
-          fromHistory: fromHistory,
           manualReplay: manualReplay,
           startPlaying: startPlaying,
           forceOfficial: true,
@@ -2148,13 +2142,12 @@ class PlayerService {
       _manualChapterPosition = manualReplay;
       position = policy.start(
         duration: duration,
-        resumePosition: resume,
+        resumePosition: resumePosition ?? 0,
+        savedProgress: savedProgress,
         settings: settings,
         manualReplay: manualReplay,
-        resumeMode: resumeMode,
       );
-      _pendingDurationPosition = duration <= 0 ? resume : null;
-      _pendingResumeMode = resumeMode;
+      _pendingStart = (openedAt: position, savedProgress: savedProgress);
       rate = settings.speed;
       volume = settings.outputVolume;
       await _driver.open(source.uri, epoch: epoch, startPosition: position);
@@ -2176,8 +2169,10 @@ class PlayerService {
           request,
           epoch,
           knownProgress,
-          preservePosition: saved != null || manualReplay,
-          resumeMode: cloudMode,
+          preservePosition:
+              resumePosition != null ||
+              restoredProgress != null ||
+              manualReplay,
         ),
       );
       final sleep = policy.pollSleep();
@@ -2873,9 +2868,8 @@ class PlayerService {
         }
         _manualChapterPosition = true;
         position = policy.manualSeek(seconds);
-        if (_pendingDurationPosition != null) {
-          _pendingDurationPosition = position;
-          _pendingResumeMode = PlaybackResumeMode.saved;
+        if (_pendingStart != null) {
+          _pendingStart = (openedAt: position, savedProgress: null);
         }
         await _driver.seek(position);
         if (_atEnd) {
@@ -3159,34 +3153,30 @@ class PlayerService {
     }
     _observedPosition = snapshot.position;
     if (snapshot.duration > 0) duration = snapshot.duration;
-    final pendingPosition = _pendingDurationPosition;
-    if (pendingPosition != null && duration > 0) {
-      _pendingDurationPosition = null;
-      final mode = _pendingResumeMode;
-      // A history selection opens at zero until the duration can distinguish
-      // a completed episode from a partial listen. Keep elapsed playback.
-      final openedAt =
-          mode == PlaybackResumeMode.history ? 0.0 : pendingPosition;
-      final resume = position < openedAt ? openedAt : position;
-      final initial = policy.start(
+    final pending = _pendingStart;
+    if (pending != null && snapshot.duration > 0) {
+      _pendingStart = null;
+      // Reconcile the opening seek with the media duration before handling EOF.
+      final live = position < pending.openedAt ? pending.openedAt : position;
+      final target = policy.start(
         duration: duration,
-        resumePosition:
-            mode == PlaybackResumeMode.saved ? resume : pendingPosition,
+        resumePosition: live,
+        savedProgress: pending.savedProgress,
         settings: effectiveSettings,
         manualReplay: _manualChapterPosition,
-        resumeMode: mode,
       );
-      position =
-          mode != PlaybackResumeMode.saved &&
-              initial >= openedAt &&
-              initial < resume
-          ? resume
-          : initial;
-      if (position != resume) {
+      position = target >= pending.openedAt && target < live ? live : target;
+      if (position != live) {
         await _driver.seek(position);
         ++_seekRevision;
         _actual = false;
         _observedAt = 0;
+        if (pending.savedProgress != null &&
+            snapshot.completed &&
+            !_manualPaused &&
+            !_sleepStopping) {
+          await _driver.play();
+        }
         _notify();
         return;
       }
@@ -3976,8 +3966,9 @@ class PlayerService {
             position = intro;
             ++_seekRevision;
             _cloudResumeEpoch = null;
-            if (_pendingDurationPosition != null)
-              _pendingDurationPosition = intro;
+            if (_pendingStart != null) {
+              _pendingStart = (openedAt: intro, savedProgress: null);
+            }
           }
         }
         await _driver.setRate(settings.speed);
@@ -4510,8 +4501,7 @@ class PlayerService {
     await _release();
     buffering = false;
     _actual = false;
-    _pendingDurationPosition = null;
-    _pendingResumeMode = PlaybackResumeMode.saved;
+    _pendingStart = null;
   }
 
   Future<void> stopTaskReference(String taskId) async {

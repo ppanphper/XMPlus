@@ -2,8 +2,6 @@ import 'dart:math';
 
 import "app_log.dart";
 
-enum PlaybackResumeMode { saved, cloud, history }
-
 /// Pure playback decisions. Device commands and actual listening accounting live
 /// in PlayerService and UsageLedger, not in this policy.
 class PlaybackSettings {
@@ -340,7 +338,7 @@ class PlaybackPolicy {
     double resumePosition = 0,
     required PlaybackSettings settings,
     bool manualReplay = false,
-    PlaybackResumeMode resumeMode = PlaybackResumeMode.saved,
+    double? savedProgress,
   }) {
     AppLog.instance.trace(
       "lib/services/playback_policy.dart::PlaybackPolicy.start",
@@ -351,22 +349,17 @@ class PlaybackPolicy {
     _started = true;
     _manual = manualReplay;
     _finished = false;
-    var resume = _clamp(resumePosition);
-    final canSkip = _canSkip;
-    final end = _duration - (canSkip ? settings.skipOutroSeconds : 0);
-    if (!manualReplay && resumeMode == PlaybackResumeMode.history) {
-      // History uses whole seconds. Match the album's finished label and the
-      // configured outro; a partial listen keeps its exact selected position.
-      if (_duration == 0 || resume >= end || resume >= _duration - 1) return 0;
-      return resume;
+    if (savedProgress != null) {
+      final progress = _clamp(savedProgress);
+      final end = _duration - (_canSkip ? settings.skipOutroSeconds : 0);
+      // Match the whole-second finished label and the configured outro.
+      if (_duration == 0 || progress >= _duration - 1 || progress >= end) {
+        return 0;
+      }
+      return progress;
     }
-    if (resumeMode == PlaybackResumeMode.cloud &&
-        !manualReplay &&
-        end > 0 &&
-        resume > end * 0.95) {
-      resume = 0;
-    }
-    return canSkip && resume < settings.skipIntroSeconds
+    final resume = _clamp(resumePosition);
+    return _canSkip && resume < settings.skipIntroSeconds
         ? settings.skipIntroSeconds.toDouble()
         : resume;
   }
