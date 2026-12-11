@@ -950,6 +950,10 @@ class XmlyClient {
         'User-Agent': 'ting_3.4.10.3(Android,30)',
       if (mainListening) 'User-Agent': 'ting_$mainAppVersion(Android,30)',
       if (liteListening) 'User-Agent': 'ting_3.5.15.3(Android,29)',
+      // Review lists drop most rows unless a current main-app version is sent.
+      if (!authenticated &&
+          path.startsWith('/album-comment-mobile/album/comment/list/query/'))
+        'Cookie': '1&_device=android&&$mainAppVersion',
       if (authenticated)
         'Cookie': mainListening
             ? '1&_token=${credentials!.token}; 1&_device=android&${credentials!.deviceId}&$mainAppVersion; impl=com.ximalaya.ting.android; appid=0; osversion=29; sdkJarVersion=12044; sdkJarChannel=ximalaya_main_app_no_shell'

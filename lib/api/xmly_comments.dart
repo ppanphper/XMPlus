@@ -472,7 +472,7 @@ class XmlyComments {
         'albumId': xmlyIdentifier(albumId),
         'pageId': page,
         'pageSize': 20,
-        'order': newest ? 'time-desc' : 'content-score-desc',
+        'order': newest ? 'content-time-desc' : 'content-score-desc',
       },
       account: false,
       signed: false,
