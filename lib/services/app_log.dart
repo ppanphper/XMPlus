@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/xmly_models.dart';
+
 enum AppLogLevel { debug, info, warning, error, fatal }
 
 /// This file deliberately has no method traces: logging must not log itself.
@@ -76,6 +78,7 @@ class AppLog {
   final _errors = StreamController<void>.broadcast();
   final _errorScopeKey = Object();
   final _localOnlyKey = Object();
+  final _contextKey = Object();
   int _nextErrorScopeId = 0;
 
   /// Receives immutable Cookie-cleaned values plus transient original error
@@ -142,11 +145,15 @@ class AppLog {
     return scope;
   }
 
+  /// [context] names the subject (track, album, page) on every warning or
+  /// error written inside [action], including nested HTTP failures.
   Future<T> runWithErrorScope<T>(
     Future<T> Function() action, {
     bool localOnly = false,
+    Map<String, Object?>? context,
   }) {
     final scope = _ErrorScope(++_nextErrorScopeId, _currentErrorScope);
+    final inherited = Zone.current[_contextKey] as Map<String, Object?>?;
     return runZoned(
       () async {
         try {
@@ -160,6 +167,12 @@ class AppLog {
       zoneValues: {
         _errorScopeKey: scope,
         _localOnlyKey: localOnly || Zone.current[_localOnlyKey] == true,
+        _contextKey: context == null
+            ? inherited
+            : Map<String, Object?>.unmodifiable(
+                {...?inherited, ...context}
+                  ..removeWhere((_, value) => value == null),
+              ),
       },
     );
   }
@@ -448,6 +461,9 @@ class AppLog {
     if (!networkError && level.index < _level.index) return;
     _inside = true;
     try {
+      final context = level.index >= AppLogLevel.warning.index
+          ? Zone.current[_contextKey] as Map<String, Object?>?
+          : null;
       final values = <String, Object?>{
         'timestamp': DateTime.now().toUtc().toIso8601String(),
         'sessionId': _sessionId,
@@ -456,8 +472,13 @@ class AppLog {
         'category': category,
         'message': message,
         if (requestId != null) 'requestId': requestId,
+        if (context != null && context.isNotEmpty) 'context': context,
         if (data != null) 'data': data,
         if (error != null) 'error': '$error',
+        // XmlyException.toString is the user-facing message only.
+        if (error is XmlyException) 'errorCode': error.code,
+        if (error is XmlyException && error.diagnostics != null)
+          'errorDetails': error.diagnostics,
         if (stackTrace != null) 'stackTrace': '$stackTrace',
       };
       final cleaned = redact(values) as Map<String, Object?>;

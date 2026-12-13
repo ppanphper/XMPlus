@@ -2694,7 +2694,7 @@ class XmlyClient {
           }
         }
       });
-    });
+    }, context: {'trackId': trackId, 'quality': quality ?? this.quality});
   }
 
   /// Only for a task with a matching, confirmed, non-historical debit receipt.
@@ -2762,7 +2762,7 @@ class XmlyClient {
         }
         return null;
       });
-    });
+    }, context: {'trackId': trackId, 'quality': quality ?? this.quality});
   }
 
   Future<ResolvedAudio> _resolveOnce(

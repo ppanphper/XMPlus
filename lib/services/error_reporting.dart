@@ -363,6 +363,7 @@ Map<String, Object?> _diagnostics(AppLogRecord record) {
       'stackTrace': record.values['stackTrace'],
     'category': record.values['category'],
     'message': record.values['message'],
+    if (record.values['context'] != null) 'context': record.values['context'],
     for (final entry in fields.entries)
       if (!const ['method', 'url', 'status'].contains(entry.key))
         entry.key: entry.value,

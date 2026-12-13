@@ -33,12 +33,13 @@ class HttpLogOperation {
     String name,
     Future<T> Function() action, {
     bool independent = false,
+    Map<String, Object?>? context,
   }) {
     AppLog.instance.trace(
       'lib/services/http_log_operation.dart::HttpLogOperation.run',
     );
     if (!independent && current != null) {
-      return AppLog.instance.runWithErrorScope(action);
+      return AppLog.instance.runWithErrorScope(action, context: context);
     }
     final operation = HttpLogOperation._(name);
     return AppLog.instance.runWithErrorScope(() {
@@ -59,7 +60,7 @@ class HttpLogOperation {
           operation._failures.clear();
         }
       }, zoneValues: {_key: operation});
-    });
+    }, context: context);
   }
 
   int startAttempt() {

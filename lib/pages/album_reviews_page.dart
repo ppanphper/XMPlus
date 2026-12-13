@@ -24,7 +24,11 @@ int _pagingTotal(int total, int size, int last) {
   return total.clamp((last - 1) * size + 1, last * size);
 }
 
-void _recordReviewError(Object error, StackTrace stack) {
+void _recordReviewError(
+  Object error,
+  StackTrace stack,
+  Map<String, Object?> data,
+) {
   AppLog.instance.trace(
     'lib/pages/album_reviews_page.dart::_recordReviewError',
   );
@@ -33,6 +37,7 @@ void _recordReviewError(Object error, StackTrace stack) {
     AppLogLevel.warning,
     'album_reviews_page',
     'Read-only reviews request failed',
+    data: data,
     error: error,
     stackTrace: stack,
     promptUser: false,
@@ -179,6 +184,23 @@ class _AlbumReviewsPageState extends State<AlbumReviewsPage> {
           albumId != widget.albumId ||
           !identical(client, widget.runtime.client))
         return;
+      if (result.comments.isEmpty &&
+          result.maxPageId > 0 &&
+          result.page <= result.maxPageId) {
+        // The server reported rows for this page but returned none.
+        AppLog.instance.write(
+          AppLogLevel.warning,
+          'album_reviews_page',
+          'Album reviews page empty',
+          data: {
+            'albumId': albumId,
+            'page': result.page,
+            'order': newest ? 'newest' : 'default',
+            'maxPageId': result.maxPageId,
+            'total': result.total,
+          },
+        );
+      }
       final changedPage = _result?.page != result.page;
       setState(() {
         AppLog.instance.trace(
@@ -189,7 +211,11 @@ class _AlbumReviewsPageState extends State<AlbumReviewsPage> {
       if (changedPage && _scroll.hasClients) _scroll.jumpTo(0);
     } catch (error, stack) {
       if (!mounted || generation != _generation) return;
-      _recordReviewError(error, stack);
+      _recordReviewError(error, stack, {
+        'albumId': albumId,
+        'page': page,
+        'order': newest ? 'newest' : 'default',
+      });
       setState(() {
         AppLog.instance.trace(
           'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._load.closure#4',
@@ -807,7 +833,11 @@ class _ReviewRepliesState extends State<_ReviewReplies> {
       if (changedPage && _scroll.hasClients) _scroll.jumpTo(0);
     } catch (error, stack) {
       if (!mounted || generation != _generation || _invalidated) return;
-      _recordReviewError(error, stack);
+      _recordReviewError(error, stack, {
+        'albumId': albumId,
+        'commentId': rootId,
+        'page': page,
+      });
       setState(() {
         AppLog.instance.trace(
           'lib/pages/album_reviews_page.dart::_ReviewRepliesState._load.closure#5',

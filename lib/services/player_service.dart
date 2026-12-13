@@ -544,15 +544,19 @@ class PlayerService {
       "lib/services/player_service.dart::PlayerService._recordFailure",
     );
 
-    final expected =
-        failure is DownloadStopped ||
-        failure is ArgumentError ||
-        failure is FormatException ||
+    if (failure is DownloadStopped ||
         failure is XmlyException &&
             const {
               'cancelled',
               'download_stopped',
               'client_closed',
+            }.contains(failure.code))
+      return;
+    final expected =
+        failure is ArgumentError ||
+        failure is FormatException ||
+        failure is XmlyException &&
+            const {
               'login_required',
               'login_expired',
               'confirmation_required',
@@ -568,23 +572,24 @@ class PlayerService {
               'queue_full',
               'queue_changed',
             }.contains(failure.code);
-    if (expected) return;
     // Connectivity faults are user-environment conditions, not bug reports.
-    promptUser = promptUser && !isAudioNetworkFailure(failure);
+    promptUser = promptUser && !expected && !isAudioNetworkFailure(failure);
     if (promptUser) AppLog.instance.requestUploadPrompt();
-    if (AppLog.instance.errorWasRecorded(failure)) return;
+    // An inner record already holds the stack; this one names the track.
+    final recorded = AppLog.instance.errorWasRecorded(failure);
     AppLog.instance.write(
-      AppLogLevel.error,
+      expected || recorded ? AppLogLevel.warning : AppLogLevel.error,
       'player',
       'Playback operation failed',
       data: {
         'trackId': current?.id,
+        'albumId': current?.albumId,
         'account': libraryIdentity,
         'taskId': currentTaskId,
         'epoch': _epoch,
       },
       error: failure,
-      stackTrace: stack,
+      stackTrace: recorded ? null : stack,
       promptUser: promptUser,
     );
   }
