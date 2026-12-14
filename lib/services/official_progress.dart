@@ -91,6 +91,9 @@ class OfficialProgress {
           'insufficient_quota',
           'cancelled',
           'client_closed',
+          // Network or service outages keep the pending record for a later retry.
+          'network',
+          'uncertain',
         }.contains(error.code))
       return false;
     AppLog.instance.requestUploadPrompt();
@@ -381,14 +384,25 @@ class OfficialProgress {
               _error = '部分声音缺少专辑信息，已保留待同步记录；其他进度继续同步';
               continue;
             }
-            final official = await history.progress(albumId: album);
+            // Request failures stay local; _recordFailure decides on prompting.
+            final official = await AppLog.instance.runWithErrorScope(() {
+              AppLog.instance.trace(
+                "lib/services/official_progress.dart::OfficialProgress.flush.closure#1.closure#1.closure#2",
+              );
+              return history.progress(albumId: album);
+            }, localOnly: true);
             if (!active()) break;
             if (official != null &&
                 (official['updated_at'] as num) * 1000 > ended) {
               await _removeIfUnchanged(identity, key, entry);
               continue;
             }
-            await history.sync(track, position, started, ended);
+            await AppLog.instance.runWithErrorScope(() {
+              AppLog.instance.trace(
+                "lib/services/official_progress.dart::OfficialProgress.flush.closure#1.closure#1.closure#3",
+              );
+              return history.sync(track, position, started, ended);
+            }, localOnly: true);
             // Revoking consent blocks new writes, not cleanup of an existing ACK.
             if (!sameClient()) break;
             await _removeIfUnchanged(identity, key, entry);
