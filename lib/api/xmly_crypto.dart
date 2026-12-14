@@ -69,6 +69,50 @@ class XmlyCrypto {
     }
   }
 
+  // Official PlayUrlUtil: playUrlList version 2 uses libencrypt.so
+  // cYWOoJESuO, other versions AES with the app's play_url_key.
+  static final _mainPlayKey = List<int>.unmodifiable(
+    _hex('5776f21b9e9911388aacfe448068f16a'),
+  );
+  static final _playUrlXor = _hex(
+    '802246a09acfc6ac4f546b03257e04735a046e0a51540adcc4f1678d95b95f31',
+  );
+  static final _playUrlTable = _hex(
+    '2eb9c9b8b136d3bc3fde7c4ea5b3dcc12c4f7b85bba91b1e549757ad1c4aa70f'
+    '88b73ce8a3385e89288fac761d064098326d046ed9525b25eb8d9eae87932105'
+    'da3d7ed6724d0366f6f7a0ab3ea8efccbfaf81496333b0ed83ec4362a1fa2a9c'
+    'f54126753714cde16c64695f9948e7650e95b44723d5e3085642349f15177819'
+    '7f9a1f5ac63b29b6a261d8f2ea44cff1f90bee0c2f531a6baac86fe4167782e0'
+    '866a119bdd7a597110ca740024fe84fcd1df399df33a27f413fbc7075dbec47d'
+    'c39073352b5179ff0d9692708e91678b5c4601d7e64b80dbcb0930bd60d2f00a'
+    'a60255ba20e5e250c22db5cec0f84c4531b2d09412d42268a4c58afd18e98c58',
+  );
+
+  static String playUrl(String value, Object? version, {bool mainApp = false}) {
+    AppLog.instance.trace("lib/api/xmly_crypto.dart::XmlyCrypto.playUrl");
+
+    if ('$version' == '2') {
+      try {
+        final text = value.replaceAll('\r', '').replaceAll('\n', '');
+        final raw = base64.decode(base64.normalize(text));
+        final size = raw.length - 16;
+        if (size <= 0) throw const FormatException();
+        final url = utf8.decode([
+          for (var i = 0; i < size; i++)
+            _playUrlTable[raw[i]] ^ _playUrlXor[i % 32] ^ raw[size + i % 16],
+        ]);
+        if (url.startsWith('http')) return url;
+      } on FormatException catch (_) {}
+    }
+    if (!mainApp) return decrypt(value, playKey);
+    try {
+      return decrypt(value, _mainPlayKey);
+    } on XmlyException catch (_) {
+      // Keep the previous lite-key behaviour if the main key ever differs.
+      return decrypt(value, playKey);
+    }
+  }
+
   // Lite EncryptUtil.decryptByKey2 / decryptRc4ByPublicKeyN. Unlike the
   // web protocol, mobile fileId is AES encrypted and seed is not used.
   static final _paidFileKey = List<int>.unmodifiable(

@@ -2866,7 +2866,12 @@ class XmlyClient {
       );
     final track = _withCatalogueMetadata(Track.fromApi(info));
     final candidates = <String, Uri>{};
-    void add(String type, Object? value, {bool encrypted = false}) {
+    void add(
+      String type,
+      Object? value, {
+      bool encrypted = false,
+      Object? version,
+    }) {
       AppLog.instance.trace(
         "lib/api/xmly_client.dart::XmlyClient._resolveOnce.add",
       );
@@ -2877,7 +2882,7 @@ class XmlyClient {
           encrypted &&
               !value.startsWith('https://') &&
               !value.startsWith('http://')
-          ? XmlyCrypto.decrypt(value, XmlyCrypto.playKey)
+          ? XmlyCrypto.playUrl(value, version, mainApp: mainApp)
           : value;
       candidates[type] = mediaUri(decoded);
     }
@@ -2906,6 +2911,7 @@ class XmlyClient {
               (item['type'] as String).toLowerCase(),
               item['url'],
               encrypted: true,
+              version: item['version'],
             );
         }
       }
