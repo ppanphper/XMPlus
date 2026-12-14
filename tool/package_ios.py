@@ -58,6 +58,15 @@ def package(args):
             path = staged_app / 'Frameworks/Flutter.framework' / folder
             if path.exists():
                 shutil.rmtree(path)
+        # iOS renders with the system CJK font (lib/common/theme.dart); HarmonyOS Sans is for Android/Windows.
+        assets = staged_app / 'Frameworks/App.framework/flutter_assets'
+        manifest = assets / 'FontManifest.json'
+        fonts = json.loads(manifest.read_text())
+        for family in fonts:
+            if family['family'] == 'HarmonyOS Sans SC':
+                for font in family['fonts']:
+                    (assets / font['asset']).unlink()
+        manifest.write_text(json.dumps([f for f in fonts if f['family'] != 'HarmonyOS Sans SC']))
         forbidden = {'.dart', '.swift', '.m', '.mm', '.h', '.hpp', '.c', '.cpp', '.pbxproj'}
         sources = [p.relative_to(staged_app) for p in staged_app.rglob('*') if p.is_file() and p.suffix in forbidden]
         if sources:

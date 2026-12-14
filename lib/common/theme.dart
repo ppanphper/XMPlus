@@ -194,9 +194,10 @@ ThemeData getThemeData({
 }) {
   AppLog.instance.trace("lib/common/theme.dart::getThemeData");
 
-  const fontFamily = 'HarmonyOS Sans SC';
   final dark = brightness == Brightness.dark;
   final ios = defaultTargetPlatform == TargetPlatform.iOS;
+  // tool/package_ios.py strips the bundled font; iOS uses PingFang instead.
+  final fontFamily = ios ? null : 'HarmonyOS Sans SC';
   final android = defaultTargetPlatform == TargetPlatform.android;
   final mobile = ios || android;
   final isOled = brightness == Brightness.dark && oledBlack;

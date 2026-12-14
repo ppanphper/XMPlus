@@ -926,7 +926,7 @@ class _AboutSettings extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const _SettingsCard(
+            _SettingsCard(
               title: '开源声明',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -939,8 +939,10 @@ class _AboutSettings extends StatelessWidget {
                   SizedBox(height: 16),
                   Text('原喜马拉雅组件来自 XIAOYA Nano，采用 AGPL-3.0-or-later。'),
                   SizedBox(height: 8),
-                  Text('本应用使用 HarmonyOS Sans 字体，版权归华为终端有限公司所有。完整字体许可见“查看许可”。'),
-                  SizedBox(height: 8),
+                  if (!Platform.isIOS) ...[
+                    Text('本应用使用 HarmonyOS Sans 字体，版权归华为终端有限公司所有。完整字体许可见“查看许可”。'),
+                    SizedBox(height: 8),
+                  ],
                   Text(
                     '应用与第三方许可证见“查看许可”，对应源码和构建来源见项目仓库；桌面包另附 LICENSE、NOTICE 和 licenses。',
                   ),
