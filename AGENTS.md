@@ -67,4 +67,4 @@
 - 测试：本项目现有规则禁止把测试代码提交到 Git，回归用例是否入库由主人另定，在此之前靠 analyze、方法追踪检查和交叉复核把关。
 - PR 描述列出新增的文件、函数、依赖和用例各解决什么问题。
 - 复核与合并：小改动（改动少、逻辑集中，结果能由 lint、测试或截图直接判定，如字号、颜色、文案）由执行者自己跑程序检查和视觉验证，主控（呆瓜）核对证据后合并。其余改动由另一家模型在新会话里独立复核，主控在复核通过后合并。复核按需求和实际效果判断，旧行为和旧断言在新做法更好时可以改，改了什么在 PR 描述里写明。
-- 发布：本机 iOS 发布脚本、推送 `v*` 标签触发的 `.github/workflows/android.yml` 发布任务、`.github/workflows/native-media.yml`、`tool/upload_sentry_symbols.dart`、`pubspec.yaml` 版本号，以及任何上传、涨版本号的动作，只在主人确认发布后执行。带上传的构建模式（工作流手动运行时上传符号和产物，Windows 和 Android 构建在 `SENTRY_UPLOAD_SYMBOLS=true` 时上传符号）和用参数抬高版本号、构建号（如 `tool/build_ios.sh --build-name/--build-number`）都算发布动作；普通本地构建仍可用于验证。
+- 发布：本机 iOS 发布脚本、推送 `v*` 标签触发的 `.github/workflows/android.yml` 发布任务、`.github/workflows/native-media.yml`、`tool/upload_sentry_symbols.dart`、`pubspec.yaml` 版本号，以及任何上传、涨版本号的动作，只在主人确认发布后执行。带上传的构建模式（`.github/workflows/android.yml` 启用后手动运行可上传符号和产物；Windows 构建及 Android 非 debug 构建在开启符号上传且凭据齐备时可上传符号）和用参数抬高版本号、构建号（如 `tool/build_ios.sh --build-name/--build-number`）都算发布动作；普通本地构建仍可用于验证。
