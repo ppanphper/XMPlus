@@ -30,3 +30,43 @@
 - 完成一项任务后立即提交推送，以与其他人完成工作同步
 - 开发时基于dev分支，发行新版时将dev合并入main
 - 若处理PR，将其目标分支修改为dev后合并
+
+# 复用位置
+
+新增代码前先在这些位置找同等能力：
+- 喜马拉雅接口：`lib/api/xmly_client.dart` 的 `XmlyClient.request` 统一处理签名、账号凭据和重试；各 `lib/api/xmly_*.dart` 业务类持有 `XmlyClient`，新接口加到所属业务类。
+- 网络重试和请求日志：`lib/services/network_retry.dart`、`lib/services/http_log_attempt.dart`。
+- 持久化：状态存 `lib/storage/app_storage.dart`，密钥存 `lib/storage/credential_store.dart`，备份导入导出在 `lib/storage/config_archive.dart`。
+- 路径和目录选择：`lib/services/file_paths.dart`、`lib/services/download_paths.dart`、`lib/services/platform_files.dart`。
+- 原生通道：`lib/services/android_platform.dart`、`lib/services/ios_platform.dart`。
+- 全局服务和状态：页面通过 `lib/services/app_runtime.dart` 的 `AppRuntime` 拿到各服务，状态用 `ChangeNotifier` 加 `ListenableBuilder`；GetX 只用了 `lib/app.dart` 的 `GetMaterialApp`。
+- 通用组件和主题：`lib/common/widgets/`（确认框 `confirmation_dialog.dart`、面板 `local_panel.dart`、标题栏 `app_header.dart` 等）、`lib/common/theme.dart`。
+- 依赖方向：`lib/pages` 可引用其余各层；`lib/api`、`lib/services`、`lib/storage` 之间已有互相引用，但都不引用 `lib/pages` 和 `lib/common`；`lib/models` 不引用项目内其他代码。
+
+# 新增代码和用例
+
+- 新增文件、函数、依赖前先确认已有代码里没有同等能力，只是给已有逻辑换个名字的包装不加。
+- 以下三条在用例入库后适用：
+  - 每个新用例对应一条可观察的行为，能说出它独有的失败场景。前提、动作和预期相同的用例合并成参数化。
+  - 多层接力才能完成的行为，用例要走到真实的入口，只测一个内部函数的返回值不算覆盖。
+  - 已有断言、跳过规则和测试入口的改动在 PR 描述里单列原因。
+
+# 检查命令
+
+用 Flutter 3.47.9（`pubspec.yaml` 要求，更旧的版本 `flutter pub get` 直接失败），先跑 `flutter pub get --enforce-lockfile`。
+- lint：`dart analyze lib`，主分支上无问题。`analysis_options.yaml` 没有接入 lints 包，只有分析器默认规则。
+- 方法追踪：`dart --disable-dart-dev --packages=.dart_tool/package_config.json tool/check_method_trace.dart`，要求 `missing=0`。`lib/` 下的函数和闭包（脚本里列出的豁免除外）首句须是 `AppLog.instance.trace('<文件>::<类>.<方法>')`，写法照抄同文件；CI 和 `tool/build_ios.sh` 都会因此拦下。
+- 格式：`dart format` 在主分支上尚未统一，暂不作为检查项。改动的代码沿用所在文件现有排版，不整文件格式化。
+- 测试：暂缺，仓库没有 `test` 目录，`.gitignore` 忽略了 `/test/`。
+- CI：PR 触发 `.github/workflows/android.yml`（方法追踪、Android debug 构建）和 `.github/workflows/ios.yml`（lint、方法追踪、iOS 构建）。
+
+# 流水线（主人 2026-12-25 授权）
+
+本项目已开放流水线。主人只下需求、只决定发布。
+
+- 开工前：先向主控复述需求、做法和验证方式，确认后再动手。
+- 执行者：修复方案、要动的文件和验证方式自行决定。在独立工作区提交、推送任务分支并建 PR，跟到可以合并。
+- 测试：本项目现有规则禁止把测试代码提交到 Git，回归用例是否入库由主人另定，在此之前靠 analyze、方法追踪检查和交叉复核把关。
+- PR 描述列出新增的文件、函数、依赖和用例各解决什么问题。
+- 复核与合并：小改动（改动少、逻辑集中，结果能由 lint、测试或截图直接判定，如字号、颜色、文案）由执行者自己跑程序检查和视觉验证，主控（呆瓜）核对证据后合并。其余改动由另一家模型在新会话里独立复核，主控在复核通过后合并。复核按需求和实际效果判断，旧行为和旧断言在新做法更好时可以改，改了什么在 PR 描述里写明。
+- 发布：本机 iOS 发布脚本、推送 `v*` 标签触发的 `.github/workflows/android.yml` 发布任务、`.github/workflows/native-media.yml`、`tool/upload_sentry_symbols.dart`、`pubspec.yaml` 版本号，以及任何上传、涨版本号的动作，只在主人确认发布后执行。
