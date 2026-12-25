@@ -58,7 +58,7 @@
 - 方法追踪：`dart --disable-dart-dev --packages=.dart_tool/package_config.json tool/check_method_trace.dart`，要求 `missing=0`。`lib/` 下的函数和闭包（脚本里列出的豁免除外）首句须是 `AppLog.instance.trace('<文件>::<类>.<方法>')`，写法照抄同文件；CI 和 `tool/build_ios.sh` 都会因此拦下。
 - 格式：`dart format` 在主分支上尚未统一，暂不作为检查项。改动的代码沿用所在文件现有排版，不整文件格式化。
 - 测试：暂缺，仓库没有 `test` 目录，`.gitignore` 忽略了 `/test/`。
-- CI：PR 触发 `.github/workflows/android.yml`（方法追踪、Android debug 构建）和 `.github/workflows/ios.yml`（lint、方法追踪、iOS 构建）。
+- CI：PR 触发 `.github/workflows/ios.yml`（lint、方法追踪、iOS 构建）；`.github/workflows/android.yml` 在本仓库的 Actions 里已停用。
 
 # 流水线（主人 2026-12-25 授权）
 
